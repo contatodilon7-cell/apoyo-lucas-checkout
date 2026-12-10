@@ -219,14 +219,14 @@
 
           <button type="button" class="copy-btn" id="copyCodeBtn">Copiar número de referencia</button>
 
-          <div class="steps-title">Instrucciones para pagar en OXXO:</div>
+          <div class="steps-title">¿Cómo pagar en OXXO?</div>
           <ol class="steps">
-            <li>Entrega esta ficha al cajero para que escanee el código de barras.</li>
-            <li>Realiza el pago en efectivo por el monto exacto.</li>
-            <li>Guarda tu ticket de pago como comprobante.</li>
+            <li>Muéstrale este código de barras al cajero en cualquier OXXO.</li>
+            <li>Paga en efectivo el monto exacto.</li>
+            <li>Guarda tu ticket de OXXO como comprobante.</li>
           </ol>
 
-          <a class="back-link" href="/">Volver a la página principal</a>
+          <a class="back-link" href="/">Regresar al inicio</a>
         `;
 
         if (window.JsBarcode) {
@@ -266,7 +266,7 @@
           }
           if (ok) {
             if (copyTimer) clearTimeout(copyTimer);
-            copyBtn.textContent = 'Número copiado';
+            copyBtn.textContent = '¡Número copiado!';
             copyBtn.classList.add('copied');
             copyTimer = setTimeout(() => {
               copyBtn.textContent = 'Copiar número de referencia';
