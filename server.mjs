@@ -198,21 +198,14 @@ async function createOxxoPaymentIntent({ customerId, amountCentavos, name, email
   return data;
 }
 
-async function createCheckoutSession({ customerId, amountCentavos, origin, preferredMethod }) {
+async function createCheckoutSession({ customerId, amountCentavos, origin }) {
   const params = new URLSearchParams();
   params.append('mode', 'payment');
   params.append('locale', 'es-419');
   params.append('adaptive_pricing[enabled]', 'false');
   params.append('customer', customerId);
 
-  const finalTypes =
-    preferredMethod === 'oxxo'
-      ? ['oxxo', 'card', 'customer_balance']
-      : ['card', 'oxxo', 'customer_balance'];
-  finalTypes.forEach((m, idx) => params.append(`payment_method_types[${idx}]`, m));
-
-  params.append('payment_method_options[customer_balance][funding_type]', 'bank_transfer');
-  params.append('payment_method_options[customer_balance][bank_transfer][type]', 'mx_bank_transfer');
+  params.append('payment_method_types[0]', 'card');
 
   params.append('line_items[0][price_data][currency]', 'mxn');
   params.append('line_items[0][price_data][product_data][name]', 'Servicio Digital Ixelhelps');
