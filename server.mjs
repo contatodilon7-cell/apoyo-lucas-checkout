@@ -39,7 +39,6 @@ async function getStripePaymentMethods() {
   const fallback = {
     methods: [
       { id: 'card', label: 'Tarjeta', sub: 'Crédito / Débito' },
-      { id: 'link', label: 'Link', sub: 'Pago en 1 clic' },
       { id: 'spei', label: 'SPEI', sub: 'Transferencia' },
     ],
     wallets: ['Apple Pay', 'Google Pay'],
@@ -59,7 +58,6 @@ async function getStripePaymentMethods() {
     const methods = [];
     if (isOn('card')) methods.push({ id: 'card', label: 'Tarjeta', sub: 'Crédito / Débito' });
     if (isOn('oxxo')) methods.push({ id: 'oxxo', label: 'OXXO', sub: 'Pago en efectivo' });
-    if (isOn('link')) methods.push({ id: 'link', label: 'Link', sub: 'Pago en 1 clic' });
     if (isOn('customer_balance')) methods.push({ id: 'spei', label: 'SPEI', sub: 'Transferencia' });
 
     const wallets = [];
@@ -148,9 +146,23 @@ async function createCheckoutSession({ customerId, amountCentavos, origin, prefe
   params.append('locale', 'es-419');
   params.append('customer', customerId);
 
-  // Let Stripe use the account's active Payment Method Configuration (card, Apple Pay, Google Pay, Link, SPEI, etc.)
-  params.append('payment_method_options[customer_balance][funding_type]', 'bank_transfer');
-  params.append('payment_method_options[customer_balance][bank_transfer][type]', 'mx_bank_transfer');
+  const active = await getStripePaymentMethods();
+  const stripeTypes = active.methods
+    .map((m) => (m.id === 'spei' ? 'customer_balance' : m.id))
+    .filter((t) => t !== 'link');
+
+  const preferredStripe = preferredMethod === 'spei' ? 'customer_balance' : preferredMethod;
+  const ordered = [
+    ...(stripeTypes.includes(preferredStripe) ? [preferredStripe] : []),
+    ...stripeTypes.filter((t) => t !== preferredStripe),
+  ];
+  const finalTypes = ordered.length ? ordered : ['card', 'customer_balance'];
+  finalTypes.forEach((m, idx) => params.append(`payment_method_types[${idx}]`, m));
+
+  if (finalTypes.includes('customer_balance')) {
+    params.append('payment_method_options[customer_balance][funding_type]', 'bank_transfer');
+    params.append('payment_method_options[customer_balance][bank_transfer][type]', 'mx_bank_transfer');
+  }
 
   params.append('line_items[0][price_data][currency]', 'mxn');
   params.append('line_items[0][price_data][product_data][name]', 'Apoyo para el tratamiento de Lucas');
