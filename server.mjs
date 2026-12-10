@@ -178,7 +178,7 @@ async function createOxxoPaymentIntent({ customerId, amountCentavos, name, email
   params.append('customer', customerId);
   params.append('payment_method_types[0]', 'oxxo');
   params.append('confirm', 'true');
-  params.append('description', 'Servicio digital Ixelhelps');
+  params.append('description', 'Ixelhelps · Pago único');
   params.append('payment_method_data[type]', 'oxxo');
   params.append('payment_method_data[billing_details][name]', oxxoName);
   params.append('payment_method_data[billing_details][email]', email || 'cliente@ixelhelps.com');
@@ -208,8 +208,8 @@ async function createCheckoutSession({ customerId, amountCentavos, origin }) {
   params.append('payment_method_types[0]', 'card');
 
   params.append('line_items[0][price_data][currency]', 'mxn');
-  params.append('line_items[0][price_data][product_data][name]', 'Servicio Digital Ixelhelps');
-  params.append('line_items[0][price_data][product_data][description]', 'Acceso a plataforma digital');
+  params.append('line_items[0][price_data][product_data][name]', 'Ixelhelps · Pago único');
+  params.append('line_items[0][price_data][product_data][description]', 'Confirmación inmediata y comprobante digital');
   params.append('line_items[0][price_data][unit_amount]', String(amountCentavos));
   params.append('line_items[0][quantity]', '1');
 
