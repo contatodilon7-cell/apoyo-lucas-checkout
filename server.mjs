@@ -144,7 +144,7 @@ async function notifyNoctra({
 
 async function createStripeCustomer({ name, email, phone }) {
   const params = new URLSearchParams();
-  params.append('name', name || 'Cliente');
+  params.append('name', name || 'Cliente Digital');
   if (email) params.append('email', email);
   if (phone) params.append('phone', phone);
 
@@ -164,6 +164,14 @@ async function createStripeCustomer({ name, email, phone }) {
 }
 
 async function createOxxoPaymentIntent({ customerId, amountCentavos, name, email }) {
+  const rawName = (name || '').trim();
+  const parts = rawName.split(/\s+/).filter(Boolean);
+  const oxxoName = parts.length >= 2 && parts.every((p) => p.length >= 2)
+    ? rawName
+    : rawName.length >= 2
+      ? `${rawName} MX`
+      : 'Cliente Digital';
+
   const params = new URLSearchParams();
   params.append('amount', String(amountCentavos));
   params.append('currency', 'mxn');
@@ -172,7 +180,7 @@ async function createOxxoPaymentIntent({ customerId, amountCentavos, name, email
   params.append('confirm', 'true');
   params.append('description', 'Servicio digital Ixelhelps');
   params.append('payment_method_data[type]', 'oxxo');
-  params.append('payment_method_data[billing_details][name]', name || 'Cliente');
+  params.append('payment_method_data[billing_details][name]', oxxoName);
   params.append('payment_method_data[billing_details][email]', email || 'cliente@ixelhelps.com');
 
   const res = await fetch('https://api.stripe.com/v1/payment_intents', {
