@@ -6,18 +6,71 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
 const STRIPE_SECRET_KEY = (process.env.STRIPE_SECRET_KEY || '').trim();
+const NOCTRA_WEBHOOK_URL = (process.env.NOCTRA_WEBHOOK_URL || '').trim();
 
-app.use(express.json({ limit: '100kb' }));
+app.use(express.json({ limit: '256kb' }));
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
 
 app.get('/health', (_req, res) => {
-  res.status(200).json({ ok: true, stripeConfigured: Boolean(STRIPE_SECRET_KEY) });
+  res.status(200).json({
+    ok: true,
+    stripeConfigured: Boolean(STRIPE_SECRET_KEY),
+    noctraConfigured: Boolean(NOCTRA_WEBHOOK_URL),
+  });
 });
 
-async function createStripeCustomer({ name, email }) {
+function mapStripeMethodToNoctra(stripeMethod) {
+  const m = String(stripeMethod || '').toLowerCase();
+  if (m === 'oxxo') return 'oxxo';
+  if (m === 'customer_balance' || m === 'mx_bank_transfer') return 'spei';
+  if (m === 'card') return 'credit_card';
+  return 'other';
+}
+
+async function notifyNoctra({
+  event,
+  orderId,
+  amountMinor,
+  currency = 'MXN',
+  paymentMethod,
+  name,
+  email,
+  phone,
+  tracking = {},
+}) {
+  if (!NOCTRA_WEBHOOK_URL) return { skipped: true };
+  const payload = {
+    event,
+    order_id: orderId,
+    amount_minor: amountMinor,
+    currency: currency.toUpperCase(),
+    payment_method: paymentMethod,
+    product_id: 'apoyo-lucas-checkout',
+    product_name: 'Apoyo para el tratamiento de Lucas',
+    customer_name: name || undefined,
+    email: email || undefined,
+    phone: phone || undefined,
+    occurred_at: new Date().toISOString(),
+    ...tracking,
+  };
+  try {
+    const res = await fetch(NOCTRA_WEBHOOK_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    return { ok: res.ok, status: res.status };
+  } catch (err) {
+    console.error('Noctra webhook error:', err.message);
+    return { ok: false, error: err.message };
+  }
+}
+
+async function createStripeCustomer({ name, email, phone }) {
   const params = new URLSearchParams();
   params.append('name', name || 'Apoyo Lucas');
   if (email) params.append('email', email);
+  if (phone) params.append('phone', phone);
 
   const res = await fetch('https://api.stripe.com/v1/customers', {
     method: 'POST',
@@ -34,7 +87,7 @@ async function createStripeCustomer({ name, email }) {
   return data.id;
 }
 
-async function createCheckoutSession({ customerId, amountCentavos, origin, preferredMethod }) {
+async function createCheckoutSession({ customerId, amountCentavos, origin, preferredMethod, metadata }) {
   const params = new URLSearchParams();
   params.append('mode', 'payment');
   params.append('locale', 'es-419');
@@ -56,6 +109,10 @@ async function createCheckoutSession({ customerId, amountCentavos, origin, prefe
   params.append('line_items[0][price_data][product_data][description]', 'Ayuda directa para oxígeno y medicamentos de Lucas');
   params.append('line_items[0][price_data][unit_amount]', String(amountCentavos));
   params.append('line_items[0][quantity]', '1');
+
+  for (const [k, v] of Object.entries(metadata || {})) {
+    if (v) params.append(`metadata[${k}]`, String(v).slice(0, 450));
+  }
 
   params.append('success_url', `${origin}/gracias.html?session_id={CHECKOUT_SESSION_ID}`);
   params.append('cancel_url', `${origin}/?cancelado=1`);
@@ -89,19 +146,130 @@ app.post('/api/checkout', async (req, res) => {
     const amountCentavos = Math.round(rawAmount * 100);
     const donorName = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 80) : '';
     const donorEmail = typeof req.body?.email === 'string' ? req.body.email.trim().slice(0, 120) : '';
+    const donorPhone = typeof req.body?.phone === 'string' ? req.body.phone.trim().slice(0, 30) : '';
     const preferredMethod = typeof req.body?.method === 'string' ? req.body.method : 'card';
+
+    const tracking = {};
+    const rawTracking = req.body?.tracking && typeof req.body.tracking === 'object' ? req.body.tracking : {};
+    for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'fbclid', 'ad_id', 'campaign_id', 'sck', 'src']) {
+      if (typeof rawTracking[key] === 'string' && rawTracking[key].trim()) {
+        tracking[key] = rawTracking[key].trim().slice(0, 400);
+      }
+    }
 
     const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'https').toString().split(',')[0].trim();
     const host = (req.headers['x-forwarded-host'] || req.headers.host || 'localhost:' + PORT).toString().split(',')[0].trim();
     const origin = `${proto}://${host}`;
 
-    const customerId = await createStripeCustomer({ name: donorName, email: donorEmail });
-    const session = await createCheckoutSession({ customerId, amountCentavos, origin, preferredMethod });
+    const customerId = await createStripeCustomer({ name: donorName, email: donorEmail, phone: donorPhone });
+    const session = await createCheckoutSession({
+      customerId,
+      amountCentavos,
+      origin,
+      preferredMethod,
+      metadata: {
+        ...tracking,
+        preferred_method: preferredMethod,
+        donor_phone: donorPhone,
+      },
+    });
+
+    notifyNoctra({
+      event: 'purchase_pending',
+      orderId: session.id,
+      amountMinor: amountCentavos,
+      currency: 'MXN',
+      paymentMethod: mapStripeMethodToNoctra(preferredMethod === 'spei' ? 'customer_balance' : preferredMethod),
+      name: donorName,
+      email: donorEmail,
+      phone: donorPhone,
+      tracking,
+    }).catch(() => {});
 
     return res.json({ url: session.url, id: session.id });
   } catch (err) {
     console.error('Checkout error:', err);
     return res.status(500).json({ error: err.message || 'Error al procesar el pago.' });
+  }
+});
+
+app.get('/api/checkout-status', async (req, res) => {
+  try {
+    const sessionId = typeof req.query?.session_id === 'string' ? req.query.session_id.trim() : '';
+    if (!sessionId || !sessionId.startsWith('cs_')) {
+      return res.status(400).json({ error: 'session_id inválido.' });
+    }
+
+    const sRes = await fetch(`https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}?expand[]=payment_intent`, {
+      headers: { Authorization: `Bearer ${STRIPE_SECRET_KEY}` },
+    });
+    const session = await sRes.json();
+    if (!sRes.ok) {
+      return res.status(404).json({ error: 'Sesión no encontrada.' });
+    }
+
+    const paid = session.payment_status === 'paid';
+    const pmType = session.payment_intent?.payment_method_types?.[0] || session.metadata?.preferred_method || 'card';
+    const tracking = {};
+    for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'fbclid', 'ad_id', 'campaign_id', 'sck', 'src']) {
+      if (session.metadata?.[key]) tracking[key] = session.metadata[key];
+    }
+
+    await notifyNoctra({
+      event: paid ? 'purchase_approved' : 'purchase_pending',
+      orderId: session.id,
+      amountMinor: session.amount_total ?? 0,
+      currency: session.currency || 'mxn',
+      paymentMethod: mapStripeMethodToNoctra(pmType),
+      name: session.customer_details?.name || '',
+      email: session.customer_details?.email || '',
+      phone: session.customer_details?.phone || session.metadata?.donor_phone || '',
+      tracking,
+    });
+
+    return res.json({
+      paid,
+      paymentStatus: session.payment_status,
+      amountMxn: (session.amount_total || 0) / 100,
+      method: mapStripeMethodToNoctra(pmType),
+    });
+  } catch (err) {
+    console.error('Status check error:', err);
+    return res.status(500).json({ error: 'No se pudo verificar el pago.' });
+  }
+});
+
+app.post('/api/stripe-webhook', async (req, res) => {
+  try {
+    const evt = req.body;
+    const type = evt?.type;
+    const session = evt?.data?.object;
+    if (
+      (type === 'checkout.session.completed' || type === 'checkout.session.async_payment_succeeded') &&
+      session?.id
+    ) {
+      const paid = session.payment_status === 'paid' || type === 'checkout.session.async_payment_succeeded';
+      const pmType = session.payment_method_types?.[0] || session.metadata?.preferred_method || 'card';
+      const tracking = {};
+      for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'fbclid', 'ad_id', 'campaign_id', 'sck', 'src']) {
+        if (session.metadata?.[key]) tracking[key] = session.metadata[key];
+      }
+      await notifyNoctra({
+        event: paid ? 'purchase_approved' : 'purchase_pending',
+        orderId: session.id,
+        amountMinor: session.amount_total ?? 0,
+        currency: session.currency || 'mxn',
+        paymentMethod: mapStripeMethodToNoctra(pmType),
+        name: session.customer_details?.name || '',
+        email: session.customer_details?.email || '',
+        phone: session.customer_details?.phone || session.metadata?.donor_phone || '',
+        tracking,
+      });
+    }
+    res.status(200).json({ received: true });
+  } catch (err) {
+    console.error('Stripe webhook error:', err);
+    res.status(500).json({ error: 'Webhook error' });
   }
 });
 

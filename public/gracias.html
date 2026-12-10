@@ -64,5 +64,11 @@
     </p>
     <a class="btn" href="/">Volver a la página</a>
   </main>
+  <script>
+    const sid = new URLSearchParams(location.search).get('session_id');
+    if (sid) {
+      fetch('/api/checkout-status?session_id=' + encodeURIComponent(sid)).catch(() => {});
+    }
+  </script>
 </body>
 </html>

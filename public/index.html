@@ -439,6 +439,13 @@
       payBtn.textContent = 'Preparando pago seguro...';
 
       try {
+        const sp = new URLSearchParams(location.search);
+        const tracking = {};
+        for (const k of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'fbclid', 'ad_id', 'campaign_id', 'sck', 'src']) {
+          const v = sp.get(k);
+          if (v) tracking[k] = v;
+        }
+        const phone = sp.get('phone') || sp.get('whatsapp') || '';
         const res = await fetch('/api/checkout', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -447,6 +454,8 @@
             method: selectedMethod,
             name: nameInput.value.trim(),
             email: emailInput.value.trim(),
+            phone,
+            tracking,
           }),
         });
         const data = await res.json();
