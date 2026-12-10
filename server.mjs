@@ -216,6 +216,7 @@ async function createCheckoutSession({ amountCentavos, origin, email }) {
   if (email) params.append('customer_email', email);
 
   params.append('payment_method_types[0]', 'card');
+  params.append('wallet_options[link][display]', 'never');
 
   params.append('line_items[0][price_data][currency]', 'mxn');
   params.append('line_items[0][price_data][product_data][name]', '\u00A0');
