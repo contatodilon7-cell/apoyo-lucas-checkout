@@ -48,21 +48,78 @@
     .hero {
       position: relative;
       width: 100%;
-      height: 240px;
+      height: 280px;
       background: #1a2420;
       overflow: hidden;
     }
-    .hero img {
+    .hero-track {
+      display: flex;
+      width: 100%;
+      height: 100%;
+      overflow-x: auto;
+      scroll-snap-type: x mandatory;
+      scroll-behavior: smooth;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      cursor: grab;
+      user-select: none;
+    }
+    .hero-track::-webkit-scrollbar {
+      display: none;
+    }
+    .hero-track.dragging {
+      cursor: grabbing;
+      scroll-behavior: auto;
+      scroll-snap-type: none;
+    }
+    .hero-slide {
+      flex: 0 0 100%;
+      width: 100%;
+      height: 100%;
+      scroll-snap-align: start;
+      scroll-snap-stop: always;
+    }
+    .hero-slide img {
       width: 100%;
       height: 100%;
       object-fit: cover;
       object-position: center 22%;
       display: block;
+      pointer-events: none;
+      -webkit-user-drag: none;
+    }
+    .hero-dots {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(14, 20, 17, 0.45);
+      backdrop-filter: blur(6px);
+      padding: 5px 9px;
+      border-radius: 999px;
+    }
+    .hero-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      border: none;
+      padding: 0;
+      background: rgba(255, 255, 255, 0.45);
+      cursor: pointer;
+      transition: width 0.2s, background 0.2s;
+    }
+    .hero-dot.active {
+      width: 18px;
+      background: #ffffff;
     }
     .hero-fade {
       position: absolute;
       inset: 0;
-      background: linear-gradient(to top, rgba(14, 20, 17, 0.78) 0%, rgba(14, 20, 17, 0.12) 55%, transparent 100%);
+      pointer-events: none;
+      background: linear-gradient(to top, rgba(14, 20, 17, 0.8) 0%, rgba(14, 20, 17, 0.12) 55%, transparent 100%);
     }
     .hero-caption {
       position: absolute;
@@ -70,6 +127,7 @@
       right: 16px;
       bottom: 14px;
       color: #fff;
+      pointer-events: none;
     }
     .hero-caption h1 {
       font-size: 21px;
@@ -304,7 +362,16 @@
   <main class="wrap">
     <section class="card">
       <div class="hero">
-        <img src="/lucas.jpg" alt="Lucas en casa con su mamá" />
+        <div class="hero-track" id="heroTrack" aria-label="Fotos de Lucas">
+          <div class="hero-slide"><img src="/lucas.jpg" alt="Lucas en casa con su mamá" /></div>
+          <div class="hero-slide"><img src="/lucas-2.png" alt="Lucas sonriendo en casa" /></div>
+          <div class="hero-slide"><img src="/lucas-3.png" alt="Lucas jugando en el parque" /></div>
+        </div>
+        <div class="hero-dots" id="heroDots" aria-label="Cambiar foto">
+          <button type="button" class="hero-dot active" data-slide="0" aria-label="Foto 1"></button>
+          <button type="button" class="hero-dot" data-slide="1" aria-label="Foto 2"></button>
+          <button type="button" class="hero-dot" data-slide="2" aria-label="Foto 3"></button>
+        </div>
         <div class="hero-fade"></div>
         <div class="hero-caption">
           <h1>Ayuda para el tratamiento de Lucas</h1>
@@ -344,9 +411,9 @@
             <strong>Tarjeta</strong>
             <span>Crédito / Débito</span>
           </button>
-          <button type="button" class="method-btn" data-method="oxxo">
-            <strong>OXXO</strong>
-            <span>Pago en efectivo</span>
+          <button type="button" class="method-btn" data-method="link">
+            <strong>Link</strong>
+            <span>Pago en 1 clic</span>
           </button>
           <button type="button" class="method-btn" data-method="spei">
             <strong>SPEI</strong>
@@ -362,7 +429,7 @@
         <div id="errorBox" class="error-msg"></div>
 
         <button id="payBtn" type="button" class="cta">Apoyar con $100 MXN</button>
-        <p class="trust">Pago seguro procesado por Stripe · Puedes usar Tarjeta, OXXO o SPEI</p>
+        <p class="trust" id="trustLine">Pago seguro procesado por Stripe · Tarjeta, Apple Pay, Google Pay, Link y SPEI</p>
 
         <div class="divider">o transferencia directa a STORI</div>
 
@@ -377,8 +444,49 @@
   </main>
 
   <script>
+    const heroTrack = document.getElementById('heroTrack');
+    const heroDots = document.querySelectorAll('.hero-dot');
+    if (heroTrack) {
+      const updateDots = () => {
+        const w = heroTrack.clientWidth || 1;
+        const idx = Math.round(heroTrack.scrollLeft / w);
+        heroDots.forEach((d, i) => d.classList.toggle('active', i === idx));
+      };
+      heroTrack.addEventListener('scroll', updateDots, { passive: true });
+      heroDots.forEach((dot) => {
+        dot.addEventListener('click', () => {
+          const idx = Number(dot.dataset.slide) || 0;
+          heroTrack.scrollTo({ left: idx * heroTrack.clientWidth, behavior: 'smooth' });
+        });
+      });
+
+      let isDown = false;
+      let startX = 0;
+      let startScroll = 0;
+      heroTrack.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'touch') return;
+        isDown = true;
+        startX = e.clientX;
+        startScroll = heroTrack.scrollLeft;
+        heroTrack.classList.add('dragging');
+      });
+      window.addEventListener('pointermove', (e) => {
+        if (!isDown) return;
+        heroTrack.scrollLeft = startScroll - (e.clientX - startX);
+      });
+      window.addEventListener('pointerup', () => {
+        if (!isDown) return;
+        isDown = false;
+        heroTrack.classList.remove('dragging');
+        const w = heroTrack.clientWidth || 1;
+        const idx = Math.round(heroTrack.scrollLeft / w);
+        heroTrack.scrollTo({ left: idx * w, behavior: 'smooth' });
+      });
+    }
+
     const amountChips = document.querySelectorAll('.amt-btn');
-    const methodChips = document.querySelectorAll('.method-btn');
+    const methodChipsWrap = document.getElementById('methodChips');
+    const trustLine = document.getElementById('trustLine');
     const amountInput = document.getElementById('amountInput');
     const nameInput = document.getElementById('nameInput');
     const emailInput = document.getElementById('emailInput');
@@ -392,6 +500,41 @@
     }
 
     let selectedMethod = 'card';
+
+    function bindMethodButtons() {
+      const btns = methodChipsWrap.querySelectorAll('.method-btn');
+      btns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          btns.forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          selectedMethod = btn.dataset.method;
+        });
+      });
+    }
+    bindMethodButtons();
+
+    fetch('/api/payment-methods')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data?.methods?.length) return;
+        methodChipsWrap.style.gridTemplateColumns = `repeat(${Math.min(data.methods.length, 4)}, 1fr)`;
+        methodChipsWrap.innerHTML = data.methods
+          .map(
+            (m, i) => `
+          <button type="button" class="method-btn${i === 0 ? ' active' : ''}" data-method="${m.id}">
+            <strong>${m.label}</strong>
+            <span>${m.sub}</span>
+          </button>`
+          )
+          .join('');
+        selectedMethod = data.methods[0].id;
+        bindMethodButtons();
+        const names = [...data.methods.map((m) => m.label), ...(data.wallets || [])];
+        if (trustLine && names.length) {
+          trustLine.textContent = `Pago seguro procesado por Stripe · ${names.join(', ')}`;
+        }
+      })
+      .catch(() => {});
 
     function updateCta() {
       const val = Number(amountInput.value);
@@ -416,14 +559,6 @@
         b.classList.toggle('active', b.dataset.amt === amountInput.value.trim());
       });
       updateCta();
-    });
-
-    methodChips.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        methodChips.forEach((b) => b.classList.remove('active'));
-        btn.classList.add('active');
-        selectedMethod = btn.dataset.method;
-      });
     });
 
     payBtn.addEventListener('click', async () => {
