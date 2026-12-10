@@ -42,7 +42,29 @@
       border: 3px solid #0f766e;
     }
     h1 { font-size: 21px; margin-bottom: 10px; }
-    p { font-size: 15px; color: #47534d; line-height: 1.5; margin-bottom: 18px; }
+    p { font-size: 15px; color: #47534d; line-height: 1.55; margin-bottom: 16px; }
+    .prayer-box {
+      background: #f4f8f6;
+      border: 1px solid #d7e5df;
+      border-radius: 14px;
+      padding: 14px 16px;
+      margin-bottom: 18px;
+      text-align: left;
+    }
+    .prayer-title {
+      font-family: "Plus Jakarta Sans", "DM Sans", sans-serif;
+      font-size: 13px;
+      font-weight: 700;
+      color: #0f766e;
+      margin-bottom: 6px;
+    }
+    .prayer-text {
+      font-size: 14px;
+      font-style: italic;
+      color: #2c3832;
+      line-height: 1.55;
+      margin: 0;
+    }
     a.btn {
       display: inline-block;
       background: #0f766e;
@@ -58,16 +80,41 @@
 <body>
   <main class="card">
     <img class="avatar" src="/lucas.jpg" alt="Lucas" />
-    <h1>¡Muchas gracias de todo corazón!</h1>
-    <p>
-      Tu ayuda va directo para el oxígeno y las medicinas de mi hijo Lucas. Dios te lo multiplique.
+    <h1 id="thanksTitle">¡Muchas gracias de todo corazón!</h1>
+    <p id="thanksText">
+      Tu apoyo ya quedó confirmado y va directo para el oxígeno y las medicinas de mi hijo Lucas. De parte mía y de Lucas, gracias por no dejarnos solos en esta lucha.
     </p>
+    <div class="prayer-box">
+      <div class="prayer-title">Una oración por ti</div>
+      <p class="prayer-text">
+        "Señor, te doy gracias por la vida y el buen corazón de quien hoy nos tendió la mano para ayudar a Lucas. Multiplícale esta bendición con salud, paz y abundancia en su hogar, y sigue cuidando a mi niño en cada respiro. Amén."
+      </p>
+    </div>
     <a class="btn" href="/">Regresar al inicio</a>
   </main>
   <script>
-    const sid = new URLSearchParams(location.search).get('session_id');
+    const sp = new URLSearchParams(location.search);
+    const sid = sp.get('session_id');
+    const pi = sp.get('pi');
+    const thanksText = document.getElementById('thanksText');
     if (sid) {
-      fetch('/api/checkout-status?session_id=' + encodeURIComponent(sid)).catch(() => {});
+      fetch('/api/checkout-status?session_id=' + encodeURIComponent(sid))
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.paid && d?.amountMxn && thanksText) {
+            thanksText.textContent = `Tu apoyo de $${Number(d.amountMxn).toLocaleString('es-MX')} MXN ya quedó confirmado y va directo para el oxígeno y las medicinas de mi hijo Lucas. De parte mía y de Lucas, gracias por no dejarnos solos en esta lucha.`;
+          }
+        })
+        .catch(() => {});
+    } else if (pi) {
+      fetch('/api/oxxo-voucher?pi=' + encodeURIComponent(pi))
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.paid && d?.amountMxn && thanksText) {
+            thanksText.textContent = `Tu apoyo de $${Number(d.amountMxn).toLocaleString('es-MX')} MXN ya quedó confirmado y va directo para el oxígeno y las medicinas de mi hijo Lucas. De parte mía y de Lucas, gracias por no dejarnos solos en esta lucha.`;
+          }
+        })
+        .catch(() => {});
     }
   </script>
 </body>

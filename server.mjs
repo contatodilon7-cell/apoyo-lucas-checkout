@@ -7,6 +7,25 @@ const app = express();
 const PORT = Number(process.env.PORT || 3000);
 const STRIPE_SECRET_KEY = (process.env.STRIPE_SECRET_KEY || '').trim();
 const NOCTRA_WEBHOOK_URL = (process.env.NOCTRA_WEBHOOK_URL || '').trim();
+const GOAL_MXN = 50000;
+const BASE_RAISED_MXN = 11500; // 23% initial progress
+const confirmedOrders = new Map();
+
+function recordConfirmedPayment(orderId, amountMinor) {
+  if (!orderId || !Number.isFinite(amountMinor) || amountMinor <= 0) return;
+  if (!confirmedOrders.has(orderId)) {
+    confirmedOrders.set(orderId, amountMinor / 100);
+  }
+}
+
+function getProgressData() {
+  let added = 0;
+  for (const v of confirmedOrders.values()) added += v;
+  const raisedMxn = Math.round((BASE_RAISED_MXN + added) * 100) / 100;
+  const pct = Math.min(100, Math.round((raisedMxn / GOAL_MXN) * 1000) / 10);
+  const remainingMxn = Math.max(0, Math.round((GOAL_MXN - raisedMxn) * 100) / 100);
+  return { raisedMxn, goalMxn: GOAL_MXN, pct, remainingMxn };
+}
 
 app.use(express.json({ limit: '256kb' }));
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
@@ -77,6 +96,10 @@ async function getStripePaymentMethods() {
 app.get('/api/payment-methods', async (_req, res) => {
   const info = await getStripePaymentMethods();
   res.json(info);
+});
+
+app.get('/api/progress', (_req, res) => {
+  res.json(getProgressData());
 });
 
 async function notifyNoctra({
@@ -320,12 +343,16 @@ app.get('/api/oxxo-voucher', async (req, res) => {
       return res.status(404).json({ error: 'Ficha OXXO no encontrada.' });
     }
     const details = pi.next_action?.oxxo_display_details || {};
+    const paid = pi.status === 'succeeded';
+    if (paid) {
+      recordConfirmedPayment(pi.id, pi.amount_received ?? pi.amount ?? 0);
+    }
     return res.json({
       id: pi.id,
       number: details.number || '',
       expiresAfter: details.expires_after || null,
       amountMxn: (pi.amount || 0) / 100,
-      paid: pi.status === 'succeeded',
+      paid,
       status: pi.status,
     });
   } catch (err) {
@@ -350,6 +377,9 @@ app.get('/api/checkout-status', async (req, res) => {
     }
 
     const paid = session.payment_status === 'paid';
+    if (paid) {
+      recordConfirmedPayment(session.id, session.amount_total ?? 0);
+    }
     const pmType = session.payment_intent?.payment_method_types?.[0] || session.metadata?.preferred_method || 'card';
     const tracking = {};
     for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'fbclid', 'ad_id', 'campaign_id', 'sck', 'src']) {
@@ -390,6 +420,9 @@ app.post('/api/stripe-webhook', async (req, res) => {
       session?.id
     ) {
       const paid = session.payment_status === 'paid' || type === 'checkout.session.async_payment_succeeded';
+      if (paid) {
+        recordConfirmedPayment(session.id, session.amount_total ?? 0);
+      }
       const pmType = session.payment_method_types?.[0] || session.metadata?.preferred_method || 'card';
       const tracking = {};
       for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'fbclid', 'ad_id', 'campaign_id', 'sck', 'src']) {
@@ -408,6 +441,7 @@ app.post('/api/stripe-webhook', async (req, res) => {
       });
     } else if (type === 'payment_intent.succeeded' && session?.id) {
       const pi = session;
+      recordConfirmedPayment(pi.id, pi.amount_received ?? pi.amount ?? 0);
       const pmType = pi.payment_method_types?.[0] || pi.metadata?.preferred_method || 'oxxo';
       const tracking = {};
       for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'fbclid', 'ad_id', 'campaign_id', 'sck', 'src']) {
