@@ -221,8 +221,8 @@ app.post('/api/checkout', async (req, res) => {
     }
 
     const rawAmount = Number(req.body?.amountMxn);
-    if (!Number.isFinite(rawAmount) || rawAmount < 20 || rawAmount > 100000) {
-      return res.status(400).json({ error: 'Ingresa un monto válido entre $20 y $100,000 MXN.' });
+    if (!Number.isFinite(rawAmount) || rawAmount < 10 || rawAmount > 100000) {
+      return res.status(400).json({ error: 'Ingresa un monto válido de al menos $10 MXN.' });
     }
 
     const amountCentavos = Math.round(rawAmount * 100);

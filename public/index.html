@@ -475,7 +475,7 @@
 
         <div class="custom-amt">
           <span class="prefix">$</span>
-          <input id="amountInput" type="number" min="20" max="100000" step="1" value="100" inputmode="numeric" placeholder="Otra cantidad" />
+          <input id="amountInput" type="number" min="10" max="100000" step="any" value="100" inputmode="decimal" placeholder="Otra cantidad" />
           <span class="suffix">MXN</span>
         </div>
 
@@ -603,7 +603,7 @@
 
     function updateCta() {
       const val = Number(amountInput.value);
-      if (Number.isFinite(val) && val >= 20) {
+      if (Number.isFinite(val) && val >= 10) {
         payBtn.textContent = `Apoyar con $${val.toLocaleString('es-MX')} MXN`;
       } else {
         payBtn.textContent = 'Continuar al pago seguro';
@@ -629,8 +629,8 @@
     payBtn.addEventListener('click', async () => {
       errorBox.style.display = 'none';
       const amountMxn = Number(amountInput.value);
-      if (!Number.isFinite(amountMxn) || amountMxn < 20 || amountMxn > 100000) {
-        errorBox.textContent = 'Por favor ingresa un monto válido de al menos $20 MXN.';
+      if (!Number.isFinite(amountMxn) || amountMxn < 10 || amountMxn > 100000) {
+        errorBox.textContent = 'Por favor ingresa un monto válido de al menos $10 MXN.';
         errorBox.style.display = 'block';
         return;
       }
