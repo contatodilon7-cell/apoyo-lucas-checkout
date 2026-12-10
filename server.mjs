@@ -196,6 +196,7 @@ async function createOxxoPaymentIntent({ customerId, amountCentavos, name, email
 async function createCheckoutSession({ customerId, amountCentavos, origin, preferredMethod, metadata }) {
   const params = new URLSearchParams();
   params.append('mode', 'payment');
+  params.append('submit_type', 'donate');
   params.append('locale', 'es-419');
   params.append('adaptive_pricing[enabled]', 'false');
   params.append('customer', customerId);
