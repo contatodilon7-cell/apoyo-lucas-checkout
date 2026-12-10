@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://noctra.yubabahub.online/noctra.js" data-offer="995130f1-287a-46c8-9535-2f303ef11152" data-page="checkout" defer></script>
   <style>
     :root {
       --bg: #f4f6f4;
@@ -474,8 +475,8 @@
         </div>
       </div>
 
-      <div class="body">
-        <div class="progress-box" aria-label="Progreso de recaudación">
+      <div class="body" data-noctra-form>
+        <div class="progress-box" aria-label="Progreso de recaudación" data-noctra-section="progresso">
           <div class="progress-top">
             <div class="progress-raised" id="progressRaised">$11,500 MXN <span>recaudados</span></div>
             <div class="progress-pct" id="progressPct">23%</div>
@@ -489,7 +490,7 @@
           </div>
         </div>
 
-        <div class="story">
+        <div class="story" data-noctra-section="historia">
           <p>
             Soy Maria Guadalupe, mamá de Lucas. Mi niño está en casa con su oxígeno y necesita medicamentos todos los días para poder respirar tranquilo y seguir luchando.
           </p>
@@ -498,7 +499,7 @@
           </p>
         </div>
 
-        <label class="section-label">1. Elige el monto de tu apoyo</label>
+        <label class="section-label" data-noctra-section="preco">1. Elige el monto de tu apoyo</label>
         <div class="amounts" id="amountChips">
           <button type="button" class="amt-btn" data-amt="50">$50</button>
           <button type="button" class="amt-btn active" data-amt="100">$100</button>
@@ -545,18 +546,18 @@
         </div>
 
         <div class="fields">
-          <input id="nameInput" type="text" placeholder="Tu nombre (opcional)" maxlength="80" />
-          <input id="emailInput" type="email" placeholder="Tu correo para tu comprobante (opcional)" maxlength="120" />
+          <input id="nameInput" type="text" autocomplete="name" data-noctra-name placeholder="Tu nombre (opcional)" maxlength="80" />
+          <input id="emailInput" type="email" autocomplete="email" placeholder="Tu correo para tu comprobante (opcional)" maxlength="120" />
         </div>
 
         <div id="errorBox" class="error-msg"></div>
 
-        <button id="payBtn" type="button" class="cta">Apoyar con $100 MXN</button>
+        <button id="payBtn" type="button" class="cta" data-noctra-cta="comprar" data-noctra-checkout>Apoyar con $100 MXN</button>
         <p class="trust" id="trustLine">Pago seguro procesado por Stripe · Tarjeta, Apple Pay, Google Pay y OXXO</p>
 
         <div class="divider">o transferencia directa por SPEI a STORI</div>
 
-        <div class="stori-box">
+        <div class="stori-box" data-noctra-section="stori">
           <div class="stori-row"><span class="k">Banco</span><span class="v">STORI</span></div>
           <div class="stori-row"><span class="k">Beneficiario</span><span class="v">Maria Guadalupe Hernandez</span></div>
           <div class="stori-row"><span class="k">CLABE (18 dígitos)</span><span class="v">646180402320998839</span></div>
@@ -698,10 +699,26 @@
       })
       .catch(() => {});
 
+    function initNoctra() {
+      if (!window.Noctra) return;
+      try {
+        window.Noctra.grant?.();
+        window.Noctra.capture?.();
+        window.Noctra.firstTouch?.();
+      } catch {}
+    }
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initNoctra);
+    } else {
+      initNoctra();
+    }
+    window.addEventListener('load', initNoctra);
+
     function updateCta() {
       const val = Number(amountInput.value);
       if (Number.isFinite(val) && val >= 10) {
         payBtn.textContent = `Apoyar con $${val.toLocaleString('es-MX')} MXN`;
+        try { window.Noctra?.simulate?.(Math.round(val * 100), 'MXN'); } catch {}
       } else {
         payBtn.textContent = 'Continuar al pago seguro';
       }
@@ -738,10 +755,26 @@
       try {
         const sp = new URLSearchParams(location.search);
         const tracking = {};
-        for (const k of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'fbclid', 'ad_id', 'campaign_id', 'sck', 'src']) {
+        const keys = [
+          'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term',
+          'src', 'sck', 'ad_id', 'h_ad_id', 'utm_id', 'campaign_id', 'adset_id',
+          'fbclid', 'fbc', 'fbp', 'gclid', 'gbraid', 'wbraid', 'ttclid',
+          'msclkid', 'li_fat_id', 'twclid', 'epik', 'sccid',
+        ];
+        for (const k of keys) {
           const v = sp.get(k);
           if (v) tracking[k] = v;
         }
+        try {
+          window.Noctra?.grant?.();
+          const cap = window.Noctra?.capture?.() || {};
+          Object.assign(tracking, cap);
+          if (!tracking.page_location) tracking.page_location = location.href;
+          const donorFullName = nameInput.value.trim();
+          if (donorFullName) window.Noctra?.identify?.({ name: donorFullName });
+          window.Noctra?.checkout?.();
+        } catch {}
+
         const phone = sp.get('phone') || sp.get('whatsapp') || '';
         const res = await fetch('/api/checkout', {
           method: 'POST',
@@ -759,6 +792,7 @@
         if (!res.ok || !data.url) {
           throw new Error(data.error || 'No se pudo abrir el pago. Intenta de nuevo.');
         }
+        try { window.Noctra?.formSubmitted?.(); } catch {}
         window.location.href = data.url;
       } catch (err) {
         errorBox.textContent = err.message;
@@ -792,6 +826,7 @@
         try { ok = document.execCommand('copy'); } catch {}
         document.body.removeChild(ta);
       }
+      try { window.Noctra?.copyResult?.(clabe, ok, 'stori'); } catch {}
       if (ok) {
         if (clabeCopyTimer) clearTimeout(clabeCopyTimer);
         copyBtn.textContent = 'CLABE copiada';

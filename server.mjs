@@ -1,16 +1,50 @@
 import express from 'express';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { sendNoctraEvent } from './tracking-client.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
 const STRIPE_SECRET_KEY = (process.env.STRIPE_SECRET_KEY || '').trim();
 const NOCTRA_WEBHOOK_URL = (process.env.NOCTRA_WEBHOOK_URL || '').trim();
+const NOCTRA_TRACKING_URL = (process.env.NOCTRA_TRACKING_URL || 'https://noctra.yubabahub.online/api/tracking/events/995130f1-287a-46c8-9535-2f303ef11152').trim();
+const NOCTRA_TRACKING_SECRET = (process.env.NOCTRA_TRACKING_SECRET || '').trim();
+const NOCTRA_CONNECTION_ID = '62f71548-df7e-4178-93d9-ecf44fbcd422';
+const ATTRIBUTION_KEYS = [
+  'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term',
+  'src', 'sck', 'ad_id', 'h_ad_id', 'utm_id', 'campaign_id', 'adset_id',
+  'fbclid', 'fbc', 'fbp', 'gclid', 'gbraid', 'wbraid', 'ttclid',
+  'msclkid', 'li_fat_id', 'twclid', 'epik', 'sccid',
+  'noctra_session_id', 'page_location',
+];
 const GOAL_MXN = 50000;
 const BASE_RAISED_MXN = 11500; // 23% initial progress
 const confirmedOrders = new Map();
 const pendingOrderMeta = new Map();
+
+function stableEventId(orderId, event) {
+  return createHash('sha256').update(`${orderId}:${event}`).digest('hex').slice(0, 32);
+}
+
+function normalizePhoneE164(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length === 10) return `+52${digits}`;
+  return `+${digits}`;
+}
+
+function extractTracking(rawTracking = {}) {
+  const out = {};
+  if (!rawTracking || typeof rawTracking !== 'object') return out;
+  for (const key of ATTRIBUTION_KEYS) {
+    if (typeof rawTracking[key] === 'string' && rawTracking[key].trim()) {
+      out[key] = rawTracking[key].trim().slice(0, 500);
+    }
+  }
+  return out;
+}
 
 function recordConfirmedPayment(orderId, amountMinor) {
   if (!orderId || !Number.isFinite(amountMinor) || amountMinor <= 0) return;
@@ -47,6 +81,7 @@ app.get('/health', (_req, res) => {
     ok: true,
     stripeConfigured: Boolean(STRIPE_SECRET_KEY),
     noctraConfigured: Boolean(NOCTRA_WEBHOOK_URL),
+    noctraTrackingConfigured: Boolean(NOCTRA_TRACKING_URL && NOCTRA_TRACKING_SECRET),
   });
 });
 
@@ -123,12 +158,17 @@ async function notifyNoctra({
   name,
   email,
   phone,
+  userAgent,
+  ip,
   tracking = {},
 }) {
-  if (!NOCTRA_WEBHOOK_URL) return { skipped: true };
+  const eventId = stableEventId(orderId, event);
+  const normalizedPhone = normalizePhoneE164(phone);
   const payload = {
     event,
+    event_id: eventId,
     order_id: orderId,
+    connection_id: NOCTRA_CONNECTION_ID,
     amount_minor: amountMinor,
     currency: currency.toUpperCase(),
     payment_method: paymentMethod,
@@ -136,20 +176,36 @@ async function notifyNoctra({
     product_name: 'Apoyo para el tratamiento de Lucas',
     customer_name: name || undefined,
     email: email || undefined,
-    phone: phone || undefined,
+    phone: normalizedPhone || undefined,
+    user_agent: userAgent || undefined,
+    ip: ip || undefined,
+    tracking,
     occurred_at: new Date().toISOString(),
     ...tracking,
   };
+
+  let signedRes = null;
+  if (NOCTRA_TRACKING_URL && NOCTRA_TRACKING_SECRET) {
+    signedRes = await sendNoctraEvent(payload, {
+      endpoint: NOCTRA_TRACKING_URL,
+      secret: NOCTRA_TRACKING_SECRET,
+    });
+  }
+
+  if (!NOCTRA_WEBHOOK_URL) {
+    return signedRes || { skipped: true };
+  }
+
   try {
     const res = await fetch(NOCTRA_WEBHOOK_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-    return { ok: res.ok, status: res.status };
+    return signedRes || { ok: res.ok, status: res.status };
   } catch (err) {
     console.error('Noctra webhook error:', err.message);
-    return { ok: false, error: err.message };
+    return signedRes || { ok: false, error: err.message };
   }
 }
 
@@ -255,20 +311,18 @@ app.post('/api/checkout', async (req, res) => {
     const amountCentavos = Math.round(rawAmount * 100);
     const donorName = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 80) : '';
     const donorEmail = typeof req.body?.email === 'string' ? req.body.email.trim().slice(0, 120) : '';
-    const donorPhone = typeof req.body?.phone === 'string' ? req.body.phone.trim().slice(0, 30) : '';
+    const donorPhone = normalizePhoneE164(typeof req.body?.phone === 'string' ? req.body.phone.trim().slice(0, 30) : '');
     const preferredMethod = typeof req.body?.method === 'string' ? req.body.method : 'card';
-
-    const tracking = {};
-    const rawTracking = req.body?.tracking && typeof req.body.tracking === 'object' ? req.body.tracking : {};
-    for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'fbclid', 'ad_id', 'campaign_id', 'sck', 'src']) {
-      if (typeof rawTracking[key] === 'string' && rawTracking[key].trim()) {
-        tracking[key] = rawTracking[key].trim().slice(0, 400);
-      }
-    }
+    const tracking = extractTracking(req.body?.tracking);
+    const userAgent = String(req.headers['user-agent'] || '').slice(0, 400);
+    const clientIp = String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim();
 
     const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'https').toString().split(',')[0].trim();
     const host = (req.headers['x-forwarded-host'] || req.headers.host || 'localhost:' + PORT).toString().split(',')[0].trim();
     const origin = `${proto}://${host}`;
+    if (!tracking.page_location) {
+      tracking.page_location = `${origin}/`;
+    }
 
     if (preferredMethod === 'oxxo') {
       const pi = await createOxxoPaymentIntent({
@@ -282,6 +336,8 @@ app.post('/api/checkout', async (req, res) => {
         name: donorName,
         email: donorEmail,
         phone: donorPhone,
+        userAgent,
+        ip: clientIp,
         tracking,
       });
 
@@ -294,6 +350,8 @@ app.post('/api/checkout', async (req, res) => {
         name: donorName,
         email: donorEmail,
         phone: donorPhone,
+        userAgent,
+        ip: clientIp,
         tracking,
       }).catch(() => {});
 
@@ -311,6 +369,8 @@ app.post('/api/checkout', async (req, res) => {
       name: donorName,
       email: donorEmail,
       phone: donorPhone,
+      userAgent,
+      ip: clientIp,
       tracking,
     });
 
@@ -323,6 +383,8 @@ app.post('/api/checkout', async (req, res) => {
       name: donorName,
       email: donorEmail,
       phone: donorPhone,
+      userAgent,
+      ip: clientIp,
       tracking,
     }).catch(() => {});
 
@@ -350,12 +412,28 @@ app.get('/api/oxxo-voucher', async (req, res) => {
     const paid = pi.status === 'succeeded';
     if (paid) {
       recordConfirmedPayment(pi.id, pi.amount_received ?? pi.amount ?? 0);
+      const localMeta = pendingOrderMeta.get(pi.id) || {};
+      await notifyNoctra({
+        event: 'purchase_approved',
+        orderId: pi.id,
+        amountMinor: pi.amount_received ?? pi.amount ?? 0,
+        currency: pi.currency || 'mxn',
+        paymentMethod: 'oxxo',
+        name: localMeta.name || '',
+        email: localMeta.email || '',
+        phone: localMeta.phone || '',
+        userAgent: localMeta.userAgent || '',
+        ip: localMeta.ip || '',
+        tracking: localMeta.tracking || {},
+      });
     }
     return res.json({
       id: pi.id,
+      eventId: paid ? stableEventId(pi.id, 'purchase_approved') : undefined,
       number: details.number || '',
       expiresAfter: details.expires_after || null,
       amountMxn: (pi.amount || 0) / 100,
+      amountMinor: pi.amount || 0,
       paid,
       status: pi.status,
     });
@@ -396,13 +474,18 @@ app.get('/api/checkout-status', async (req, res) => {
       name: session.customer_details?.name || localMeta.name || '',
       email: session.customer_details?.email || localMeta.email || '',
       phone: session.customer_details?.phone || localMeta.phone || '',
+      userAgent: localMeta.userAgent || '',
+      ip: localMeta.ip || '',
       tracking: localMeta.tracking || {},
     });
 
     return res.json({
       paid,
+      orderId: session.id,
+      eventId: paid ? stableEventId(session.id, 'purchase_approved') : undefined,
       paymentStatus: session.payment_status,
       amountMxn: (session.amount_total || 0) / 100,
+      amountMinor: session.amount_total || 0,
       method: mapStripeMethodToNoctra(pmType),
     });
   } catch (err) {
@@ -435,6 +518,8 @@ app.post('/api/stripe-webhook', async (req, res) => {
         name: session.customer_details?.name || localMeta.name || '',
         email: session.customer_details?.email || localMeta.email || '',
         phone: session.customer_details?.phone || localMeta.phone || '',
+        userAgent: localMeta.userAgent || '',
+        ip: localMeta.ip || '',
         tracking: localMeta.tracking || {},
       });
     } else if (type === 'payment_intent.succeeded' && session?.id) {
@@ -451,6 +536,8 @@ app.post('/api/stripe-webhook', async (req, res) => {
         name: localMeta.name || '',
         email: localMeta.email || '',
         phone: localMeta.phone || '',
+        userAgent: localMeta.userAgent || '',
+        ip: localMeta.ip || '',
         tracking: localMeta.tracking || {},
       });
     }

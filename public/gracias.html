@@ -7,6 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet" />
+  <script src="https://noctra.yubabahub.online/noctra.js" data-offer="995130f1-287a-46c8-9535-2f303ef11152" data-page="obrigado" defer></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -103,6 +104,16 @@
         .then((d) => {
           if (d?.paid && d?.amountMxn && thanksText) {
             thanksText.textContent = `Tu apoyo de $${Number(d.amountMxn).toLocaleString('es-MX')} MXN ya quedó confirmado y va directo para el oxígeno y las medicinas de mi hijo Lucas. De parte mía y de Lucas, gracias por no dejarnos solos en esta lucha.`;
+            try {
+              window.Noctra?.grant?.();
+              window.Noctra?.purchase?.({
+                order_id: d.orderId || sid,
+                event_id: d.eventId,
+                amount_minor: d.amountMinor,
+                currency: 'MXN',
+                status: 'PAID',
+              });
+            } catch {}
           }
         })
         .catch(() => {});
@@ -112,6 +123,16 @@
         .then((d) => {
           if (d?.paid && d?.amountMxn && thanksText) {
             thanksText.textContent = `Tu apoyo de $${Number(d.amountMxn).toLocaleString('es-MX')} MXN ya quedó confirmado y va directo para el oxígeno y las medicinas de mi hijo Lucas. De parte mía y de Lucas, gracias por no dejarnos solos en esta lucha.`;
+            try {
+              window.Noctra?.grant?.();
+              window.Noctra?.purchase?.({
+                order_id: d.id || pi,
+                event_id: d.eventId,
+                amount_minor: d.amountMinor,
+                currency: 'MXN',
+                status: 'PAID',
+              });
+            } catch {}
           }
         })
         .catch(() => {});
