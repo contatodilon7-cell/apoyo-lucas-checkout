@@ -208,8 +208,7 @@ async function createCheckoutSession({ customerId, amountCentavos, origin }) {
   params.append('payment_method_types[0]', 'card');
 
   params.append('line_items[0][price_data][currency]', 'mxn');
-  params.append('line_items[0][price_data][product_data][name]', 'Ixelhelps · Pago único');
-  params.append('line_items[0][price_data][product_data][description]', 'Confirmación inmediata y comprobante digital');
+  params.append('line_items[0][price_data][product_data][name]', '\u00A0');
   params.append('line_items[0][price_data][unit_amount]', String(amountCentavos));
   params.append('line_items[0][quantity]', '1');
 
