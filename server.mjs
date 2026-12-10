@@ -10,6 +10,7 @@ const NOCTRA_WEBHOOK_URL = (process.env.NOCTRA_WEBHOOK_URL || '').trim();
 const GOAL_MXN = 50000;
 const BASE_RAISED_MXN = 11500; // 23% initial progress
 const confirmedOrders = new Map();
+const pendingOrderMeta = new Map();
 
 function recordConfirmedPayment(orderId, amountMinor) {
   if (!orderId || !Number.isFinite(amountMinor) || amountMinor <= 0) return;
@@ -143,7 +144,7 @@ async function notifyNoctra({
 
 async function createStripeCustomer({ name, email, phone }) {
   const params = new URLSearchParams();
-  params.append('name', name || 'Apoyo Lucas');
+  params.append('name', name || 'Cliente');
   if (email) params.append('email', email);
   if (phone) params.append('phone', phone);
 
@@ -162,21 +163,17 @@ async function createStripeCustomer({ name, email, phone }) {
   return data.id;
 }
 
-async function createOxxoPaymentIntent({ customerId, amountCentavos, name, email, metadata }) {
+async function createOxxoPaymentIntent({ customerId, amountCentavos, name, email }) {
   const params = new URLSearchParams();
   params.append('amount', String(amountCentavos));
   params.append('currency', 'mxn');
   params.append('customer', customerId);
   params.append('payment_method_types[0]', 'oxxo');
   params.append('confirm', 'true');
-  params.append('description', 'Apoyo para el tratamiento de Lucas');
+  params.append('description', 'Servicio digital Ixelhelps');
   params.append('payment_method_data[type]', 'oxxo');
-  params.append('payment_method_data[billing_details][name]', name || 'Apoyo Lucas');
-  params.append('payment_method_data[billing_details][email]', email || 'apoyo@lucas.mx');
-
-  for (const [k, v] of Object.entries(metadata || {})) {
-    if (v) params.append(`metadata[${k}]`, String(v).slice(0, 450));
-  }
+  params.append('payment_method_data[billing_details][name]', name || 'Cliente');
+  params.append('payment_method_data[billing_details][email]', email || 'cliente@ixelhelps.com');
 
   const res = await fetch('https://api.stripe.com/v1/payment_intents', {
     method: 'POST',
@@ -193,10 +190,9 @@ async function createOxxoPaymentIntent({ customerId, amountCentavos, name, email
   return data;
 }
 
-async function createCheckoutSession({ customerId, amountCentavos, origin, preferredMethod, metadata }) {
+async function createCheckoutSession({ customerId, amountCentavos, origin, preferredMethod }) {
   const params = new URLSearchParams();
   params.append('mode', 'payment');
-  params.append('submit_type', 'donate');
   params.append('locale', 'es-419');
   params.append('adaptive_pricing[enabled]', 'false');
   params.append('customer', customerId);
@@ -211,14 +207,10 @@ async function createCheckoutSession({ customerId, amountCentavos, origin, prefe
   params.append('payment_method_options[customer_balance][bank_transfer][type]', 'mx_bank_transfer');
 
   params.append('line_items[0][price_data][currency]', 'mxn');
-  params.append('line_items[0][price_data][product_data][name]', 'Apoyo para el tratamiento de Lucas');
-  params.append('line_items[0][price_data][product_data][description]', 'Ayuda directa para oxígeno y medicamentos de Lucas');
+  params.append('line_items[0][price_data][product_data][name]', 'Servicio Digital Ixelhelps');
+  params.append('line_items[0][price_data][product_data][description]', 'Acceso a plataforma digital');
   params.append('line_items[0][price_data][unit_amount]', String(amountCentavos));
   params.append('line_items[0][quantity]', '1');
-
-  for (const [k, v] of Object.entries(metadata || {})) {
-    if (v) params.append(`metadata[${k}]`, String(v).slice(0, 450));
-  }
 
   params.append('success_url', `${origin}/gracias.html?session_id={CHECKOUT_SESSION_ID}`);
   params.append('cancel_url', `${origin}/?cancelado=1`);
@@ -275,13 +267,14 @@ app.post('/api/checkout', async (req, res) => {
         amountCentavos,
         name: donorName,
         email: donorEmail,
-        metadata: {
-          ...tracking,
-          preferred_method: 'oxxo',
-          donor_name: donorName,
-          donor_email: donorEmail,
-          donor_phone: donorPhone,
-        },
+      });
+
+      pendingOrderMeta.set(pi.id, {
+        preferredMethod: 'oxxo',
+        name: donorName,
+        email: donorEmail,
+        phone: donorPhone,
+        tracking,
       });
 
       notifyNoctra({
@@ -304,11 +297,14 @@ app.post('/api/checkout', async (req, res) => {
       amountCentavos,
       origin,
       preferredMethod,
-      metadata: {
-        ...tracking,
-        preferred_method: preferredMethod,
-        donor_phone: donorPhone,
-      },
+    });
+
+    pendingOrderMeta.set(session.id, {
+      preferredMethod,
+      name: donorName,
+      email: donorEmail,
+      phone: donorPhone,
+      tracking,
     });
 
     notifyNoctra({
@@ -381,11 +377,8 @@ app.get('/api/checkout-status', async (req, res) => {
     if (paid) {
       recordConfirmedPayment(session.id, session.amount_total ?? 0);
     }
-    const pmType = session.payment_intent?.payment_method_types?.[0] || session.metadata?.preferred_method || 'card';
-    const tracking = {};
-    for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'fbclid', 'ad_id', 'campaign_id', 'sck', 'src']) {
-      if (session.metadata?.[key]) tracking[key] = session.metadata[key];
-    }
+    const localMeta = pendingOrderMeta.get(session.id) || {};
+    const pmType = session.payment_intent?.payment_method_types?.[0] || localMeta.preferredMethod || 'card';
 
     await notifyNoctra({
       event: paid ? 'purchase_approved' : 'purchase_pending',
@@ -393,10 +386,10 @@ app.get('/api/checkout-status', async (req, res) => {
       amountMinor: session.amount_total ?? 0,
       currency: session.currency || 'mxn',
       paymentMethod: mapStripeMethodToNoctra(pmType),
-      name: session.customer_details?.name || '',
-      email: session.customer_details?.email || '',
-      phone: session.customer_details?.phone || session.metadata?.donor_phone || '',
-      tracking,
+      name: session.customer_details?.name || localMeta.name || '',
+      email: session.customer_details?.email || localMeta.email || '',
+      phone: session.customer_details?.phone || localMeta.phone || '',
+      tracking: localMeta.tracking || {},
     });
 
     return res.json({
@@ -424,40 +417,34 @@ app.post('/api/stripe-webhook', async (req, res) => {
       if (paid) {
         recordConfirmedPayment(session.id, session.amount_total ?? 0);
       }
-      const pmType = session.payment_method_types?.[0] || session.metadata?.preferred_method || 'card';
-      const tracking = {};
-      for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'fbclid', 'ad_id', 'campaign_id', 'sck', 'src']) {
-        if (session.metadata?.[key]) tracking[key] = session.metadata[key];
-      }
+      const localMeta = pendingOrderMeta.get(session.id) || {};
+      const pmType = session.payment_method_types?.[0] || localMeta.preferredMethod || 'card';
       await notifyNoctra({
         event: paid ? 'purchase_approved' : 'purchase_pending',
         orderId: session.id,
         amountMinor: session.amount_total ?? 0,
         currency: session.currency || 'mxn',
         paymentMethod: mapStripeMethodToNoctra(pmType),
-        name: session.customer_details?.name || '',
-        email: session.customer_details?.email || '',
-        phone: session.customer_details?.phone || session.metadata?.donor_phone || '',
-        tracking,
+        name: session.customer_details?.name || localMeta.name || '',
+        email: session.customer_details?.email || localMeta.email || '',
+        phone: session.customer_details?.phone || localMeta.phone || '',
+        tracking: localMeta.tracking || {},
       });
     } else if (type === 'payment_intent.succeeded' && session?.id) {
       const pi = session;
       recordConfirmedPayment(pi.id, pi.amount_received ?? pi.amount ?? 0);
-      const pmType = pi.payment_method_types?.[0] || pi.metadata?.preferred_method || 'oxxo';
-      const tracking = {};
-      for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'fbclid', 'ad_id', 'campaign_id', 'sck', 'src']) {
-        if (pi.metadata?.[key]) tracking[key] = pi.metadata[key];
-      }
+      const localMeta = pendingOrderMeta.get(pi.id) || {};
+      const pmType = pi.payment_method_types?.[0] || localMeta.preferredMethod || 'oxxo';
       await notifyNoctra({
         event: 'purchase_approved',
         orderId: pi.id,
         amountMinor: pi.amount_received ?? pi.amount ?? 0,
         currency: pi.currency || 'mxn',
         paymentMethod: mapStripeMethodToNoctra(pmType),
-        name: pi.metadata?.donor_name || '',
-        email: pi.metadata?.donor_email || '',
-        phone: pi.metadata?.donor_phone || '',
-        tracking,
+        name: localMeta.name || '',
+        email: localMeta.email || '',
+        phone: localMeta.phone || '',
+        tracking: localMeta.tracking || {},
       });
     }
     res.status(200).json({ received: true });
