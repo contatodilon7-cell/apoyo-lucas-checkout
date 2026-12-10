@@ -29,7 +29,18 @@ function getProgressData() {
 }
 
 app.use(express.json({ limit: '256kb' }));
-app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
+app.use(
+  express.static(path.join(__dirname, 'public'), {
+    extensions: ['html'],
+    setHeaders(res, filePath) {
+      if (/\.(jpg|jpeg|png|webp|svg|ico)$/i.test(filePath)) {
+        res.setHeader('Cache-Control', 'public, max-age=604800');
+      } else if (/\.html$/i.test(filePath)) {
+        res.setHeader('Cache-Control', 'no-cache');
+      }
+    },
+  })
+);
 
 app.get('/health', (_req, res) => {
   res.status(200).json({
@@ -52,7 +63,7 @@ let cachedMethodsAt = 0;
 
 async function getStripePaymentMethods() {
   const now = Date.now();
-  if (cachedMethods && now - cachedMethodsAt < 60_000) {
+  if (cachedMethods && now - cachedMethodsAt < 300_000) {
     return cachedMethods;
   }
 
@@ -163,7 +174,7 @@ async function createStripeCustomer({ name, email, phone }) {
   return data.id;
 }
 
-async function createOxxoPaymentIntent({ customerId, amountCentavos, name, email }) {
+async function createOxxoPaymentIntent({ amountCentavos, name, email }) {
   const rawName = (name || '').trim();
   const parts = rawName.split(/\s+/).filter(Boolean);
   const oxxoName = parts.length >= 2 && parts.every((p) => p.length >= 2)
@@ -175,7 +186,6 @@ async function createOxxoPaymentIntent({ customerId, amountCentavos, name, email
   const params = new URLSearchParams();
   params.append('amount', String(amountCentavos));
   params.append('currency', 'mxn');
-  params.append('customer', customerId);
   params.append('payment_method_types[0]', 'oxxo');
   params.append('confirm', 'true');
   params.append('description', 'Ixelhelps · Pago único');
@@ -198,12 +208,12 @@ async function createOxxoPaymentIntent({ customerId, amountCentavos, name, email
   return data;
 }
 
-async function createCheckoutSession({ customerId, amountCentavos, origin }) {
+async function createCheckoutSession({ amountCentavos, origin, email }) {
   const params = new URLSearchParams();
   params.append('mode', 'payment');
   params.append('locale', 'es-419');
   params.append('adaptive_pricing[enabled]', 'false');
-  params.append('customer', customerId);
+  if (email) params.append('customer_email', email);
 
   params.append('payment_method_types[0]', 'card');
 
@@ -259,11 +269,8 @@ app.post('/api/checkout', async (req, res) => {
     const host = (req.headers['x-forwarded-host'] || req.headers.host || 'localhost:' + PORT).toString().split(',')[0].trim();
     const origin = `${proto}://${host}`;
 
-    const customerId = await createStripeCustomer({ name: donorName, email: donorEmail, phone: donorPhone });
-
     if (preferredMethod === 'oxxo') {
       const pi = await createOxxoPaymentIntent({
-        customerId,
         amountCentavos,
         name: donorName,
         email: donorEmail,
@@ -293,10 +300,9 @@ app.post('/api/checkout', async (req, res) => {
     }
 
     const session = await createCheckoutSession({
-      customerId,
       amountCentavos,
       origin,
-      preferredMethod,
+      email: donorEmail,
     });
 
     pendingOrderMeta.set(session.id, {
@@ -460,4 +466,5 @@ app.get('*', (_req, res) => {
 
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`apoyo-lucas-checkout listening on ${PORT}`);
+  getStripePaymentMethods().catch(() => {});
 });

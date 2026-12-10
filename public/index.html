@@ -23,6 +23,9 @@
       --radius: 18px;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    button, a {
+      touch-action: manipulation;
+    }
     html, body {
       overflow-x: hidden;
       width: 100%;
@@ -101,8 +104,7 @@
       display: flex;
       align-items: center;
       gap: 6px;
-      background: rgba(14, 20, 17, 0.45);
-      backdrop-filter: blur(6px);
+      background: rgba(14, 20, 17, 0.58);
       padding: 5px 9px;
       border-radius: 999px;
     }
@@ -453,9 +455,9 @@
     <section class="card">
       <div class="hero">
         <div class="hero-track" id="heroTrack" aria-label="Fotos de Lucas">
-          <div class="hero-slide"><img src="/lucas.jpg" alt="Lucas en casa con su mamá" /></div>
-          <div class="hero-slide"><img src="/lucas-2.png" alt="Lucas sonriendo en casa" /></div>
-          <div class="hero-slide"><img src="/lucas-3.png" alt="Lucas con su mamá en el parque" /></div>
+          <div class="hero-slide"><img src="/lucas.jpg" alt="Lucas en casa con su mamá" loading="eager" fetchpriority="high" decoding="async" /></div>
+          <div class="hero-slide"><img src="/lucas-2.jpg" alt="Lucas sonriendo en casa" loading="lazy" decoding="async" /></div>
+          <div class="hero-slide"><img src="/lucas-3.jpg" alt="Lucas con su mamá en el parque" loading="lazy" decoding="async" /></div>
         </div>
         <div class="hero-dots" id="heroDots" aria-label="Cambiar foto">
           <button type="button" class="hero-dot active" data-slide="0" aria-label="Foto 1"></button>
@@ -466,7 +468,7 @@
         <div class="hero-caption">
           <h1>Ayuda para el tratamiento de Lucas</h1>
           <div class="author">
-            <img src="/mama.jpg" alt="Maria Guadalupe Hernandez" />
+            <img src="/mama.jpg" alt="Maria Guadalupe Hernandez" loading="eager" decoding="async" />
             <span>Maria Guadalupe Hernandez · Mamá de Lucas</span>
           </div>
         </div>
@@ -673,19 +675,22 @@
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!data?.methods?.length) return;
-        methodChipsWrap.style.gridTemplateColumns = `repeat(${Math.min(data.methods.length, 4)}, 1fr)`;
-        methodChipsWrap.innerHTML = data.methods
-          .map(
-            (m, i) => `
-          <button type="button" class="method-btn${i === 0 ? ' active' : ''}" data-method="${m.id}">
-            ${METHOD_BADGES[m.id] || ''}
-            <strong>${m.label}</strong>
-            <span>${m.sub}</span>
-          </button>`
-          )
-          .join('');
-        selectedMethod = data.methods[0].id;
-        bindMethodButtons();
+        const ids = data.methods.map((m) => m.id).join(',');
+        if (ids !== 'card,oxxo') {
+          methodChipsWrap.style.gridTemplateColumns = `repeat(${Math.min(data.methods.length, 4)}, minmax(0, 1fr))`;
+          methodChipsWrap.innerHTML = data.methods
+            .map(
+              (m, i) => `
+            <button type="button" class="method-btn${i === 0 ? ' active' : ''}" data-method="${m.id}">
+              ${METHOD_BADGES[m.id] || ''}
+              <strong>${m.label}</strong>
+              <span>${m.sub}</span>
+            </button>`
+            )
+            .join('');
+          selectedMethod = data.methods[0].id;
+          bindMethodButtons();
+        }
         const names = [...data.methods.map((m) => m.label), ...(data.wallets || [])];
         if (trustLine && names.length) {
           trustLine.textContent = `Pago seguro procesado por Stripe · ${names.join(', ')}`;
