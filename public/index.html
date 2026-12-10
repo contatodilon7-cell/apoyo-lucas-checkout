@@ -411,9 +411,9 @@
       cursor: pointer;
     }
     .copy-btn.copied {
-      border-color: var(--primary);
-      color: var(--primary);
-      background: var(--primary-soft);
+      border-color: #16a34a;
+      color: #ffffff;
+      background: #16a34a;
     }
   </style>
 </head>
@@ -671,17 +671,38 @@
       }
     });
 
+    let clabeCopyTimer = null;
     copyBtn.addEventListener('click', async () => {
+      const clabe = '646180402320998839';
+      let ok = false;
       try {
-        await navigator.clipboard.writeText('646180402320998839');
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(clabe);
+          ok = true;
+        }
+      } catch {}
+      if (!ok) {
+        const ta = document.createElement('textarea');
+        ta.value = clabe;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        ta.setSelectionRange(0, clabe.length);
+        try { ok = document.execCommand('copy'); } catch {}
+        document.body.removeChild(ta);
+      }
+      if (ok) {
+        if (clabeCopyTimer) clearTimeout(clabeCopyTimer);
         copyBtn.textContent = 'CLABE copiada';
         copyBtn.classList.add('copied');
-        setTimeout(() => {
+        clabeCopyTimer = setTimeout(() => {
           copyBtn.textContent = 'Copiar CLABE (646180402320998839)';
           copyBtn.classList.remove('copied');
-        }, 2200);
-      } catch {
-        copyBtn.textContent = '646180402320998839';
+        }, 5000);
       }
     });
   </script>

@@ -120,9 +120,9 @@
       margin-bottom: 18px;
     }
     .copy-btn.copied {
-      border-color: var(--primary);
-      color: var(--primary);
-      background: var(--primary-soft);
+      border-color: #16a34a;
+      color: #ffffff;
+      background: #16a34a;
     }
     .steps-title {
       font-size: 14px;
@@ -236,16 +236,38 @@
         }
 
         const copyBtn = document.getElementById('copyCodeBtn');
+        let copyTimer = null;
         copyBtn.addEventListener('click', async () => {
+          let ok = false;
           try {
-            await navigator.clipboard.writeText(data.number);
+            if (navigator.clipboard && window.isSecureContext) {
+              await navigator.clipboard.writeText(data.number);
+              ok = true;
+            }
+          } catch {}
+          if (!ok) {
+            const ta = document.createElement('textarea');
+            ta.value = data.number;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            ta.style.left = '-9999px';
+            document.body.appendChild(ta);
+            ta.focus();
+            ta.select();
+            ta.setSelectionRange(0, data.number.length);
+            try { ok = document.execCommand('copy'); } catch {}
+            document.body.removeChild(ta);
+          }
+          if (ok) {
+            if (copyTimer) clearTimeout(copyTimer);
             copyBtn.textContent = 'Número copiado';
             copyBtn.classList.add('copied');
-            setTimeout(() => {
+            copyTimer = setTimeout(() => {
               copyBtn.textContent = 'Copiar número de referencia';
               copyBtn.classList.remove('copied');
-            }, 2200);
-          } catch {}
+            }, 5000);
+          }
         });
       } catch (err) {
         content.innerHTML = `<p class="error">${err.message}</p><a class="back-link" href="/">Volver al inicio</a>`;
