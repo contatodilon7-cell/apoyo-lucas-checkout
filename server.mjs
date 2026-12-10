@@ -139,6 +139,37 @@ async function createStripeCustomer({ name, email, phone }) {
   return data.id;
 }
 
+async function createOxxoPaymentIntent({ customerId, amountCentavos, name, email, metadata }) {
+  const params = new URLSearchParams();
+  params.append('amount', String(amountCentavos));
+  params.append('currency', 'mxn');
+  params.append('customer', customerId);
+  params.append('payment_method_types[0]', 'oxxo');
+  params.append('confirm', 'true');
+  params.append('description', 'Apoyo para el tratamiento de Lucas');
+  params.append('payment_method_data[type]', 'oxxo');
+  params.append('payment_method_data[billing_details][name]', name || 'Apoyo Lucas');
+  params.append('payment_method_data[billing_details][email]', email || 'apoyo@lucas.mx');
+
+  for (const [k, v] of Object.entries(metadata || {})) {
+    if (v) params.append(`metadata[${k}]`, String(v).slice(0, 450));
+  }
+
+  const res = await fetch('https://api.stripe.com/v1/payment_intents', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${STRIPE_SECRET_KEY}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: params,
+  });
+  const data = await res.json();
+  if (!res.ok || !data?.next_action?.oxxo_display_details?.number) {
+    throw new Error(data?.error?.message || 'No se pudo generar la ficha OXXO.');
+  }
+  return data;
+}
+
 async function createCheckoutSession({ customerId, amountCentavos, origin, preferredMethod, metadata }) {
   const params = new URLSearchParams();
   params.append('mode', 'payment');
@@ -213,6 +244,37 @@ app.post('/api/checkout', async (req, res) => {
     const origin = `${proto}://${host}`;
 
     const customerId = await createStripeCustomer({ name: donorName, email: donorEmail, phone: donorPhone });
+
+    if (preferredMethod === 'oxxo') {
+      const pi = await createOxxoPaymentIntent({
+        customerId,
+        amountCentavos,
+        name: donorName,
+        email: donorEmail,
+        metadata: {
+          ...tracking,
+          preferred_method: 'oxxo',
+          donor_name: donorName,
+          donor_email: donorEmail,
+          donor_phone: donorPhone,
+        },
+      });
+
+      notifyNoctra({
+        event: 'purchase_pending',
+        orderId: pi.id,
+        amountMinor: amountCentavos,
+        currency: 'MXN',
+        paymentMethod: 'oxxo',
+        name: donorName,
+        email: donorEmail,
+        phone: donorPhone,
+        tracking,
+      }).catch(() => {});
+
+      return res.json({ url: `${origin}/oxxo.html?pi=${encodeURIComponent(pi.id)}`, id: pi.id });
+    }
+
     const session = await createCheckoutSession({
       customerId,
       amountCentavos,
@@ -241,6 +303,34 @@ app.post('/api/checkout', async (req, res) => {
   } catch (err) {
     console.error('Checkout error:', err);
     return res.status(500).json({ error: err.message || 'Error al procesar el pago.' });
+  }
+});
+
+app.get('/api/oxxo-voucher', async (req, res) => {
+  try {
+    const piId = typeof req.query?.pi === 'string' ? req.query.pi.trim() : '';
+    if (!piId || !piId.startsWith('pi_')) {
+      return res.status(400).json({ error: 'Referencia OXXO inválida.' });
+    }
+    const r = await fetch(`https://api.stripe.com/v1/payment_intents/${encodeURIComponent(piId)}`, {
+      headers: { Authorization: `Bearer ${STRIPE_SECRET_KEY}` },
+    });
+    const pi = await r.json();
+    if (!r.ok) {
+      return res.status(404).json({ error: 'Ficha OXXO no encontrada.' });
+    }
+    const details = pi.next_action?.oxxo_display_details || {};
+    return res.json({
+      id: pi.id,
+      number: details.number || '',
+      expiresAfter: details.expires_after || null,
+      amountMxn: (pi.amount || 0) / 100,
+      paid: pi.status === 'succeeded',
+      status: pi.status,
+    });
+  } catch (err) {
+    console.error('OXXO voucher error:', err);
+    return res.status(500).json({ error: 'No se pudo cargar la ficha OXXO.' });
   }
 });
 
@@ -314,6 +404,24 @@ app.post('/api/stripe-webhook', async (req, res) => {
         name: session.customer_details?.name || '',
         email: session.customer_details?.email || '',
         phone: session.customer_details?.phone || session.metadata?.donor_phone || '',
+        tracking,
+      });
+    } else if (type === 'payment_intent.succeeded' && session?.id) {
+      const pi = session;
+      const pmType = pi.payment_method_types?.[0] || pi.metadata?.preferred_method || 'oxxo';
+      const tracking = {};
+      for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'fbclid', 'ad_id', 'campaign_id', 'sck', 'src']) {
+        if (pi.metadata?.[key]) tracking[key] = pi.metadata[key];
+      }
+      await notifyNoctra({
+        event: 'purchase_approved',
+        orderId: pi.id,
+        amountMinor: pi.amount_received ?? pi.amount ?? 0,
+        currency: pi.currency || 'mxn',
+        paymentMethod: mapStripeMethodToNoctra(pmType),
+        name: pi.metadata?.donor_name || '',
+        email: pi.metadata?.donor_email || '',
+        phone: pi.metadata?.donor_phone || '',
         tracking,
       });
     }

@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Ficha de pago OXXO · Apoyo Lucas</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+  <style>
+    :root {
+      --bg: #f4f6f4;
+      --card: #ffffff;
+      --text: #141c18;
+      --muted: #5a655f;
+      --border: #dfe5e1;
+      --primary: #0f766e;
+      --primary-soft: #ecf7f5;
+      --oxxo-red: #dc2626;
+      --oxxo-gold: #f59e0b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 18px 14px 40px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    h1, .amount, .btn {
+      font-family: "Plus Jakarta Sans", "DM Sans", sans-serif;
+    }
+    .wrap {
+      max-width: 440px;
+      margin: 0 auto;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      overflow: hidden;
+      box-shadow: 0 8px 24px rgba(16, 24, 20, 0.05);
+    }
+    .topbar {
+      background: #f8faf9;
+      border-bottom: 1px solid var(--border);
+      padding: 12px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--muted);
+    }
+    .oxxo-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 12px;
+      border-radius: 6px;
+      background: var(--oxxo-red);
+      color: #fff;
+      font-family: "Plus Jakarta Sans", sans-serif;
+      font-weight: 800;
+      font-size: 15px;
+      letter-spacing: 0.04em;
+      border: 2px solid var(--oxxo-gold);
+    }
+    .body {
+      padding: 20px 18px 22px;
+    }
+    .amount {
+      font-size: 30px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+      margin-top: 12px;
+    }
+    .expires {
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+    .barcode-box {
+      margin: 18px 0 14px;
+      padding: 14px 10px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: #fff;
+      text-align: center;
+    }
+    .barcode-box svg {
+      width: 100%;
+      max-width: 360px;
+      height: auto;
+      display: block;
+      margin: 0 auto;
+    }
+    .code-num {
+      margin-top: 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      color: var(--text);
+      word-break: break-word;
+    }
+    .copy-btn {
+      width: 100%;
+      appearance: none;
+      border: 1.5px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 700;
+      padding: 11px 14px;
+      border-radius: 12px;
+      cursor: pointer;
+      margin-bottom: 18px;
+    }
+    .copy-btn.copied {
+      border-color: var(--primary);
+      color: var(--primary);
+      background: var(--primary-soft);
+    }
+    .steps-title {
+      font-size: 14px;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+    .steps {
+      padding-left: 18px;
+      font-size: 14px;
+      color: #2f3a34;
+      display: grid;
+      gap: 6px;
+      margin-bottom: 18px;
+    }
+    .back-link {
+      display: block;
+      text-align: center;
+      text-decoration: none;
+      background: var(--primary);
+      color: #fff;
+      font-weight: 700;
+      font-size: 14.5px;
+      padding: 12px 16px;
+      border-radius: 12px;
+    }
+    .error {
+      color: #b91c1c;
+      font-size: 14px;
+      text-align: center;
+      padding: 20px 0;
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <section class="card">
+      <div class="topbar">
+        <span>Apoyo para Lucas</span>
+        <span class="oxxo-badge">OXXO</span>
+      </div>
+      <div class="body" id="content">
+        <p style="color: var(--muted); font-size: 14px;">Generando tu ficha de pago...</p>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const pi = new URLSearchParams(location.search).get('pi');
+    const content = document.getElementById('content');
+
+    function formatOxxoNumber(num) {
+      return String(num || '').replace(/(.{4})/g, '$1 ').trim();
+    }
+
+    async function loadVoucher() {
+      if (!pi) {
+        content.innerHTML = '<p class="error">No se encontró la ficha de pago.</p><a class="back-link" href="/">Volver al inicio</a>';
+        return;
+      }
+
+      try {
+        const res = await fetch('/api/oxxo-voucher?pi=' + encodeURIComponent(pi));
+        const data = await res.json();
+        if (!res.ok || !data.number) {
+          throw new Error(data.error || 'No se pudo cargar la ficha.');
+        }
+
+        if (data.paid) {
+          location.replace('/gracias.html?pi=' + encodeURIComponent(pi));
+          return;
+        }
+
+        const expDate = data.expiresAfter
+          ? new Date(data.expiresAfter * 1000).toLocaleDateString('es-MX', {
+              day: 'numeric',
+              month: 'long',
+              year: 'numeric',
+            })
+          : '5 días';
+
+        content.innerHTML = `
+          <div class="amount">MX$${Number(data.amountMxn || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}</div>
+          <div class="expires">Vence el ${expDate}</div>
+
+          <div class="barcode-box">
+            <svg id="barcodeSvg"></svg>
+            <div class="code-num">${formatOxxoNumber(data.number)}</div>
+          </div>
+
+          <button type="button" class="copy-btn" id="copyCodeBtn">Copiar número de referencia</button>
+
+          <div class="steps-title">Instrucciones para pagar en OXXO:</div>
+          <ol class="steps">
+            <li>Entrega esta ficha al cajero para que escanee el código de barras.</li>
+            <li>Realiza el pago en efectivo por el monto exacto.</li>
+            <li>Guarda tu ticket de pago como comprobante.</li>
+          </ol>
+
+          <a class="back-link" href="/">Volver a la página principal</a>
+        `;
+
+        if (window.JsBarcode) {
+          JsBarcode('#barcodeSvg', data.number, {
+            format: 'CODE128',
+            displayValue: false,
+            height: 68,
+            margin: 6,
+            background: '#ffffff',
+            lineColor: '#111111',
+          });
+        }
+
+        const copyBtn = document.getElementById('copyCodeBtn');
+        copyBtn.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(data.number);
+            copyBtn.textContent = 'Número copiado';
+            copyBtn.classList.add('copied');
+            setTimeout(() => {
+              copyBtn.textContent = 'Copiar número de referencia';
+              copyBtn.classList.remove('copied');
+            }, 2200);
+          } catch {}
+        });
+      } catch (err) {
+        content.innerHTML = `<p class="error">${err.message}</p><a class="back-link" href="/">Volver al inicio</a>`;
+      }
+    }
+
+    loadVoucher();
+  </script>
+</body>
+</html>
