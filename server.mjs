@@ -143,6 +143,7 @@ async function createCheckoutSession({ customerId, amountCentavos, origin, prefe
   const params = new URLSearchParams();
   params.append('mode', 'payment');
   params.append('locale', 'es-419');
+  params.append('adaptive_pricing[enabled]', 'false');
   params.append('customer', customerId);
 
   const finalTypes =
