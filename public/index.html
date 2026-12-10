@@ -465,10 +465,6 @@
           </p>
         </div>
 
-        <div id="cancelNotice" class="notice">
-          No se realizó ningún cargo. Puedes elegir otro monto o método cuando gustes.
-        </div>
-
         <label class="section-label">1. Elige el monto de tu apoyo</label>
         <div class="amounts" id="amountChips">
           <button type="button" class="amt-btn" data-amt="50">$50</button>
@@ -567,11 +563,6 @@
     const payBtn = document.getElementById('payBtn');
     const errorBox = document.getElementById('errorBox');
     const copyBtn = document.getElementById('copyBtn');
-    const cancelNotice = document.getElementById('cancelNotice');
-
-    if (new URLSearchParams(location.search).get('cancelado') === '1') {
-      cancelNotice.style.display = 'block';
-    }
 
     let selectedMethod = 'card';
 
